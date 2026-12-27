@@ -221,7 +221,7 @@ node --test tests/embed-permissions.test.cjs tests/widget-guest.test.cjs
 python tests/run-dashboard-ui.py
 ```
 
-The test suite uses isolated synthetic data and loopback services. Optional MongoDB, Clerk and AWS adapter tests require their corresponding dependency files. Live service and public-delivery validation are separate from these local checks.
+The test suite uses isolated synthetic data and loopback services. Optional MongoDB, Clerk and AWS adapter tests require their corresponding dependency files. Live service and public-delivery validation are separate from these local checks. GitHub Actions runs the three commands above on every pull request to `main`.
 
 ## Project layout
 
