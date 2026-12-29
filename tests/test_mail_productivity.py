@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from growthsent_workspace.main import create_app
-from growthsent_workspace.mail_productivity import ProductivityStore, migrate_sqlite
+from growthsent_workspace.mail_productivity import LIMITS,ProductivityStore, migrate_sqlite
 from growthsent_workspace.mail_productivity_api import configure_productivity
 from growthsent_workspace.storage import initialize
 
@@ -109,6 +109,47 @@ def test_contact_search_and_alphabetical_sorting(setup):
     assert [c["name"] for c in single_domain]==["Bram Vance"]
 
     assert ok(a.get(base,params={"q":"no-such-contact"}))["contacts"]==[]
+
+@pytest.mark.parametrize("kind,extra",[
+    ("contacts",{"email":"{}@example.test"}),
+    ("templates",{"subject":"Synthetic","body":"Synthetic body"}),
+    ("labels",{}),
+])
+def test_organizer_item_limits(setup,monkeypatch,kind,extra):
+    _,_,a,b,p,p2,_=setup
+    # monkeypatch restores the real limit after the test, even if it fails.
+    monkeypatch.setitem(LIMITS,kind,2)
+    base=P+f"/projects/{p}/mail/tools/{kind}"
+    other=P+f"/projects/{p2}/mail/tools/{kind}"
+
+    def item(name):
+        return {"name":name,**{k:v.format(name) for k,v in extra.items()}}
+
+    def add(client,url,name):
+        return ok(req(client,"POST",url,item(name)))[kind[:-1]]
+
+    def listed():
+        return ok(a.get(base))[kind]
+
+    first,second=add(a,base,"first"),add(a,base,"second")
+    assert listed()==[first,second]
+
+    assert req(a,"POST",base,item("third")).status_code==409
+    assert listed()==[first,second]
+
+    edited=ok(req(a,"PUT",base+"/"+first["id"],item("edited")))[kind[:-1]]
+    assert edited["id"]==first["id"] and edited["name"]=="edited"
+    assert listed()==[edited,second]
+
+    # A full project must not use up another project's quota.
+    others=[add(b,other,"first"),add(b,other,"second")]
+    assert listed()==[edited,second]
+
+    assert ok(req(a,"DELETE",base+"/"+second["id"],{}))=={}
+    third=add(a,base,"third")
+    assert listed()==[edited,third]
+    assert req(a,"POST",base,item("fourth")).status_code==409
+    assert ok(b.get(other))[kind]==others
 
 
 def test_bulk_labels_guard_partial_move_and_purge(setup):
