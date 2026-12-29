@@ -37,10 +37,35 @@ args = ["-m", "growthsent_mcp", "--repo", "/absolute/path/founder-app", "--app-o
 env = { PYTHONPATH = "/absolute/path/GrowthSent", GROWTHSENT_INSTALL_GRANT_FILE = "/absolute/private/growthsent/approval.txt" }
 ```
 
-For an MCP client using JSON, put the same `command`, individual `args` and
-`env` fields under a local `mcpServers.growthsent` entry. Only the private
-file **path** belongs in that configuration. Omit `--allow-apply` for a
-read-only review. Restart/reconnect the coding agent after changing its config.
+For a JSON client, use this **read-only** example for local development.
+It starts the installer on your computer over stdio. The separately hosted
+connector is a different service. Replace the absolute paths and `PROJECT_ID`
+with your own values. The app runs on port 3000 and GrowthSent on port 8011
+in this example.
+
+```json
+{
+  "mcpServers": {
+    "growthsent": {
+      "command": "/absolute/path/GrowthSent/.venv/bin/python",
+      "args": [
+        "-m", "growthsent_mcp",
+        "--repo", "/absolute/path/to/founder-app",
+        "--app-origin", "http://127.0.0.1:3000",
+        "--service-origin", "http://127.0.0.1:8011/p/PROJECT_ID",
+        "mcp"
+      ],
+      "env": {
+        "PYTHONPATH": "/absolute/path/GrowthSent"
+      }
+    }
+  }
+}
+```
+
+For read-only review with the TOML example above, omit `--allow-apply` and
+the grant file setting. Never paste a grant or secret into either configuration.
+Restart or reconnect the coding agent after changing its configuration.
 
 ### Try route discovery in a monorepo
 
