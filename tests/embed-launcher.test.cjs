@@ -14,9 +14,19 @@ function harness(width = 1200, height = 800) {
       tag, attrs: {}, events: {}, children: [], style: {}, className: '', textContent: '',
       setAttribute(k, v) { this.attrs[k] = v; },
       addEventListener(k, f) { this.events[k] = f; },
-      append(...children) { this.children.push(...children); },
+      append(...children) { for (const c of children) c.parent = this; this.children.push(...children); },
       attachShadow() { return element('shadow-root'); },
-      insertBefore(child, before) { this.children.splice(this.children.indexOf(before), 0, child); },
+      setPointerCapture(id) { this.captured = id; },
+      releasePointerCapture(id) { if (this.captured === id) this.captured = undefined; this.released = id; },
+      insertBefore(child, before) {
+        // Mirror the real DOM: the reference node must be a direct child.
+        if (!this.children.includes(before)) {
+          const err = new Error('The node before which the new node is to be inserted is not a child of this node.');
+          err.name = 'NotFoundError'; throw err;
+        }
+        child.parent = this;
+        this.children.splice(this.children.indexOf(before), 0, child);
+      },
       focus() {},
       getBoundingClientRect() {
         const left = parseFloat(this.style.left) || width - 196;
@@ -38,7 +48,10 @@ function harness(width = 1200, height = 800) {
   const host = nodes.find(e => e.attrs['data-growthsent-launcher'] !== undefined);
   const handle = nodes.find(e => e.className === 'handle');
   const toggle = nodes.find(e => e.tag === 'button' && e !== handle);
-  return {nodes, window, host, handle, toggle};
+  const wrap = nodes.find(e => e.className === 'wrap');
+  const row = nodes.find(e => e.className === 'row');
+  const live = nodes.find(e => e.className === 'live');
+  return {nodes, window, host, handle, toggle, wrap, row, live};
 }
 const event = extra => ({preventDefault() {}, ...extra});
 
@@ -90,4 +103,66 @@ test('mobile ignores drag and keyboard, toggle still opens sandboxed panel', () 
   assert.ok(frame);
   assert.match(frame.attrs.sandbox, /allow-scripts/);
   assert.equal(toggle.attrs['aria-expanded'], 'true');
+  toggle.events.click();
+  assert.equal(frame.hidden, true);
+  assert.equal(toggle.attrs['aria-expanded'], 'false');
+});
+
+test('desktop toggle opens the panel before the row and closes it again', () => {
+  const {nodes, toggle, wrap, row} = harness(1200, 800);
+  toggle.events.click();
+  const frame = nodes.find(e => e.tag === 'iframe');
+  assert.ok(frame);
+  assert.equal(frame.parent, wrap);
+  assert.ok(wrap.children.indexOf(frame) < wrap.children.indexOf(row));
+  assert.equal(frame.hidden, false);
+  assert.equal(toggle.attrs['aria-expanded'], 'true');
+  assert.equal(toggle.attrs['aria-controls'], frame.id);
+  toggle.events.click();
+  assert.equal(frame.hidden, true);
+  assert.equal(toggle.attrs['aria-expanded'], 'false');
+  toggle.events.click();
+  assert.equal(frame.hidden, false);
+  assert.equal(toggle.attrs['aria-expanded'], 'true');
+});
+
+test('resizing to mobile during an active drag clears it and restores anchoring', () => {
+  const {window, host, handle, live} = harness();
+  handle.events.pointerdown(event({button: 0, pointerId: 7, clientX: 1010, clientY: 744}));
+  handle.events.pointermove(event({pointerId: 7, clientX: 600, clientY: 400}));
+  assert.notEqual(host.style.left, '');
+  window.innerWidth = 390; window.innerHeight = 844;
+  window.events.resize();
+  assert.equal(host.style.left, '');
+  assert.equal(host.style.top, '');
+  assert.equal(handle.released, 7);
+  // The still-captured pointer must not re-apply an inline position.
+  handle.events.pointermove(event({pointerId: 7, clientX: 100, clientY: 100}));
+  assert.equal(host.style.left, '');
+  assert.equal(host.style.top, '');
+  handle.events.pointerup(event({pointerId: 7}));
+  assert.equal(live.textContent, '');
+});
+
+test('pointermove at a mobile width ends the drag even without a resize event', () => {
+  const {window, host, handle} = harness();
+  handle.events.pointerdown(event({button: 0, pointerId: 3, clientX: 1010, clientY: 744}));
+  handle.events.pointermove(event({pointerId: 3, clientX: 600, clientY: 400}));
+  assert.notEqual(host.style.left, '');
+  window.innerWidth = 390;
+  handle.events.pointermove(event({pointerId: 3, clientX: 100, clientY: 100}));
+  assert.equal(host.style.left, '');
+  assert.equal(host.style.top, '');
+  window.innerWidth = 1200;
+  handle.events.pointermove(event({pointerId: 3, clientX: 500, clientY: 300}));
+  assert.equal(host.style.left, '');
+});
+
+test('lost pointer capture ends the drag without moving the launcher', () => {
+  const {host, handle} = harness();
+  handle.events.pointerdown(event({button: 0, pointerId: 5, clientX: 1010, clientY: 744}));
+  handle.events.lostpointercapture(event({pointerId: 5}));
+  handle.events.pointermove(event({pointerId: 5, clientX: 100, clientY: 100}));
+  assert.equal(host.style.left, undefined);
+  assert.equal(host.style.top, undefined);
 });

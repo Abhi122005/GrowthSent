@@ -72,8 +72,16 @@
       if (handle.setPointerCapture) handle.setPointerCapture(e.pointerId);
       e.preventDefault();
     });
+    function clearDrag() {
+      if (!drag) return;
+      const id = drag.id; drag = null;
+      if (handle.releasePointerCapture) {
+        try { handle.releasePointerCapture(id); } catch { /* capture already lost */ }
+      }
+    }
     handle.addEventListener("pointermove", e => {
       if (!drag || e.pointerId !== drag.id) return;
+      if (!desktop()) { clearDrag(); reset(false); return; }
       place(e.clientX - drag.dx, e.clientY - drag.dy);
     });
     const endDrag = e => {
@@ -82,7 +90,10 @@
     };
     handle.addEventListener("pointerup", endDrag);
     handle.addEventListener("pointercancel", endDrag);
-    handle.addEventListener("dblclick", () => reset(true));
+    handle.addEventListener("lostpointercapture", e => {
+      if (drag && e.pointerId === drag.id) drag = null;
+    });
+    handle.addEventListener("dblclick", () => { if (desktop()) reset(true); });
     handle.addEventListener("keydown", e => {
       if (!desktop()) return;
       if (e.key === "Home") { reset(true); e.preventDefault(); return; }
@@ -92,7 +103,9 @@
       const r = rect(); place(r.left + delta[0], r.top + delta[1]);
       live.textContent = "Support launcher moved."; e.preventDefault();
     });
-    window.addEventListener("resize", () => { if (desktop()) clamp(); else reset(false); });
+    window.addEventListener("resize", () => {
+      if (desktop()) clamp(); else { clearDrag(); reset(false); }
+    });
     function close() {
       if (!frame || frame.hidden) return;
       frame.hidden = true; toggle.setAttribute("aria-expanded","false"); label.textContent = "Support"; toggle.focus();
@@ -105,7 +118,7 @@
         url.search = new URLSearchParams(ctx).toString();
         frame = document.createElement("iframe"); frame.id = "growthsent-support";
         frame.title = "GrowthSent support conversation"; frame.referrerPolicy = "no-referrer"; frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox");
-        frame.src = url.href; wrap.insertBefore(frame,toggle); toggle.setAttribute("aria-controls",frame.id);
+        frame.src = url.href; wrap.insertBefore(frame,row); toggle.setAttribute("aria-controls",frame.id);
       } else if (last !== JSON.stringify(ctx)) {
         // Route changes update untouched forms only; never discard a draft or conversation.
         frame.contentWindow.postMessage({type:"growthsent:route",context:ctx}, base.origin);
